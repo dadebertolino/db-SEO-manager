@@ -329,6 +329,21 @@ La disinstallazione rimuove completamente tutti i dati persistenti. Il plugin se
 
 ## Changelog
 
+### 1.5.1 — 2026-11 — Static front page, posts page and hreflang fixes
+
+**Posts page no longer treated as the home page (high priority)**
+- With a static front page, the posts page (Settings → Reading, e.g. `/blog/`) is `is_home()` but it is not the home page. It was handled as such: **canonical and `og:url` pointed to `home_url('/')`**, JSON-LD `WebPage` used the home URL, and title/description came from the home templates, ignoring the page's own SEO fields. The canonical told search engines the posts page was a duplicate of the home page.
+- New helpers `DBSEO_Core::posts_page_id()` and `DBSEO_Core::posts_page_url()` (pagination-aware). The posts page now uses its own `_dbseo_*` meta like a singular page, falls back to the `title_page` template, gets its own canonical / `og:url` / JSON-LD URL, and is no longer flagged `is_home` in the schema context. No description fallback to the home description.
+
+**Static front page uses the home templates**
+- The static front page is `is_singular()`, so it fell back to `title_page` (`Home – Site name`) and to the page excerpt. Without its own SEO fields it now uses `title_home` and `desc_home` (then the tagline), as configured in the settings.
+
+**Hreflang: language of the current page**
+- The automatic self-reference always used the site language (`get_locale()`), so a page in another language (e.g. an English landing page on an Italian site) was declared as Italian.
+- New special line in the metabox: `self|en` declares the language of the page itself. New filter `dbseo_hreflang_self_lang( $lang, $post_id )` for multilingual plugins.
+- The self-reference is no longer added when its URL is already listed, or when its language is already assigned to another URL (also matching the primary subtag, `it` vs `it-it`, when the language is not declared): no self-reference is better than a wrong one.
+- Hreflang alternatives are now also output on the posts page.
+
 ### 1.5.0 — 2026-09 — Privacy Hub declarations, cache-safe consent gate, query-less 404 log
 
 **Processing declarations to DB Privacy Hub (restored)**

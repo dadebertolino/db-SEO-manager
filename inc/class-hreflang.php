@@ -9,8 +9,10 @@
  * possono agganciarsi allo stesso filtro.
  *
  * Best practice implementata: se esistono alternative, viene aggiunto
- * automaticamente il self-reference con la lingua del sito e x-default
- * (se non specificato manualmente).
+ * automaticamente il self-reference. La sua lingua è, in ordine: quella
+ * dichiarata con la riga speciale "self|codice-lingua" (pagine in una lingua
+ * diversa da quella del sito, es. una landing inglese su un sito italiano),
+ * il filtro dbseo_hreflang_self_lang, la lingua del sito (1.5.1).
  *
  * @package DB_SEO_Manager
  */
@@ -62,7 +64,7 @@ class DBSEO_Hreflang {
         wp_nonce_field(self::NONCE_ACTION, self::NONCE_FIELD);
         ?>
         <p class="description">
-            <?php esc_html_e('Una alternativa per riga, formato: codice-lingua|URL. Esempi: en|https://example.com/en/page/ — x-default|https://example.com/. Il self-reference viene aggiunto automaticamente.', 'db-seo-manager'); ?>
+            <?php esc_html_e('Una alternativa per riga, formato: codice-lingua|URL. Esempi: en|https://example.com/en/page/ — x-default|https://example.com/. Il self-reference viene aggiunto automaticamente con la lingua del sito; se questa pagina è in un\'altra lingua, dichiarala con la riga self|codice-lingua (es. self|en).', 'db-seo-manager'); ?>
         </p>
         <textarea name="dbseo_hreflang" rows="4" style="width:100%;font-family:monospace"
                   placeholder="en|https://example.com/en/pagina/"><?php echo esc_textarea($value); ?></textarea>
@@ -86,6 +88,13 @@ class DBSEO_Hreflang {
             $parts = array_map('trim', explode('|', $line, 2));
             if (count($parts) !== 2) continue;
             list($lang, $url) = $parts;
+            // Riga speciale: lingua di questa pagina (self|en).
+            if ($lang === 'self') {
+                if (preg_match('/^[a-z]{2,3}(-[a-zA-Z]{2,4})?$/', $url)) {
+                    $clean[] = 'self|' . strtolower($url);
+                }
+                continue;
+            }
             if (!preg_match('/^(x-default|[a-z]{2,3}(-[a-zA-Z]{2,4})?)$/', $lang)) continue;
             $url = esc_url_raw($url);
             if ($url === '') continue;
@@ -109,24 +118,53 @@ class DBSEO_Hreflang {
      * @return array
      */
     public function inject_alternatives($alternatives, $meta) {
-        if (!is_singular()) return $alternatives;
+        $posts_page = DBSEO_Core::posts_page_id();
+        if (!is_singular() && !$posts_page) return $alternatives;
 
-        $post_id = get_queried_object_id();
+        $post_id = $posts_page ? $posts_page : get_queried_object_id();
         $raw = (string) get_post_meta($post_id, self::META_KEY, true);
         if ($raw === '') return $alternatives;
 
+        $self_lang = '';
         foreach (preg_split('/\r\n|\r|\n/', $raw) as $line) {
             $parts = array_map('trim', explode('|', $line, 2));
             if (count($parts) !== 2) continue;
+            if ($parts[0] === 'self') {
+                $self_lang = $parts[1];
+                continue;
+            }
             $alternatives[$parts[0]] = $parts[1];
         }
 
-        if (!empty($alternatives)) {
-            // Self-reference con la lingua del sito, se non già dichiarato.
-            $site_lang = strtolower(str_replace('_', '-', get_locale()));
-            if (!isset($alternatives[$site_lang])) {
-                $alternatives[$site_lang] = get_permalink($post_id);
+        if (empty($alternatives)) {
+            return $alternatives;
+        }
+
+        // Self-reference: lingua dichiarata (self|xx), poi filtro, poi lingua del sito.
+        $declared = $self_lang !== '';
+        if (!$declared) {
+            $self_lang = strtolower(str_replace('_', '-', get_locale()));
+        }
+        $self_lang = (string) apply_filters('dbseo_hreflang_self_lang', $self_lang, $post_id);
+        $self_url  = $posts_page ? DBSEO_Core::posts_page_url($posts_page) : (string) get_permalink($post_id);
+
+        $already_listed = in_array(untrailingslashit($self_url), array_map('untrailingslashit', array_values($alternatives)), true);
+
+        // Lingua già assegnata a un altro URL: meglio nessun self-reference che
+        // uno sbagliato (es. landing inglese etichettata come italiana). Se la
+        // lingua non è dichiarata, basta la stessa lingua principale ("it" vs "it-it").
+        $taken = isset($alternatives[$self_lang]);
+        if (!$declared && !$taken) {
+            $primary = strtok($self_lang, '-');
+            foreach (array_keys($alternatives) as $lang) {
+                if ($lang !== 'x-default' && strtok((string) $lang, '-') === $primary) {
+                    $taken = true;
+                    break;
+                }
             }
+        }
+        if ($self_lang !== '' && !$already_listed && !$taken) {
+            $alternatives[$self_lang] = $self_url;
         }
 
         return $alternatives;

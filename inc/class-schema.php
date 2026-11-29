@@ -437,6 +437,10 @@ class DBSEO_Schema {
         if (is_singular()) {
             return (string) get_permalink(get_queried_object_id());
         }
+        $posts_page = DBSEO_Core::posts_page_id();
+        if ($posts_page) {
+            return DBSEO_Core::posts_page_url($posts_page);
+        }
         if (is_category() || is_tag() || is_tax()) {
             $url = get_term_link(get_queried_object());
             return is_wp_error($url) ? home_url('/') : $url;
@@ -451,7 +455,7 @@ class DBSEO_Schema {
         return array(
             'is_singular' => is_singular(),
             'is_archive'  => is_archive(),
-            'is_home'     => is_home() || is_front_page(),
+            'is_home'     => is_front_page() || (is_home() && !DBSEO_Core::posts_page_id()),
             'object_id'   => get_queried_object_id(),
         );
     }
