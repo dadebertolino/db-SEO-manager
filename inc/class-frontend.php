@@ -109,8 +109,13 @@ class DBSEO_Frontend {
             'twitter_image_id'    => 0,
         );
 
-        if (is_singular()) {
-            $post_id = get_queried_object_id();
+        $posts_page = DBSEO_Core::posts_page_id();
+
+        if (is_singular() || $posts_page) {
+            // La pagina degli articoli usa i meta della sua pagina, come un singolare.
+            $post_id  = $posts_page ? $posts_page : get_queried_object_id();
+            // Home statica: in mancanza di meta propri valgono i template della home.
+            $is_front = !$posts_page && is_front_page();
             $meta['title']               = (string) get_post_meta($post_id, '_dbseo_title', true);
             $meta['description']         = (string) get_post_meta($post_id, '_dbseo_description', true);
             $meta['canonical']           = (string) get_post_meta($post_id, '_dbseo_canonical', true);
@@ -125,16 +130,29 @@ class DBSEO_Frontend {
 
             // Fallback: title vuoto → costruito da template.
             if ($meta['title'] === '') {
-                $tpl = (get_post_type($post_id) === 'page')
-                    ? $core->get('title_page')
-                    : $core->get('title_post');
+                if ($is_front) {
+                    $tpl = $core->get('title_home');
+                } else {
+                    $tpl = (get_post_type($post_id) === 'page')
+                        ? $core->get('title_page')
+                        : $core->get('title_post');
+                }
                 $meta['title'] = $this->resolve_template($tpl, array('object_id' => $post_id, 'object_type' => 'post'));
             }
             if ($meta['description'] === '') {
-                $tpl = (get_post_type($post_id) === 'page')
-                    ? $core->get('desc_page')
-                    : $core->get('desc_post');
-                $meta['description'] = $this->resolve_template($tpl, array('object_id' => $post_id, 'object_type' => 'post'));
+                if ($is_front) {
+                    $meta['description'] = $this->resolve_template($core->get('desc_home'));
+                    if ($meta['description'] === '') {
+                        $meta['description'] = get_bloginfo('description');
+                    }
+                } elseif (!$posts_page) {
+                    $tpl = (get_post_type($post_id) === 'page')
+                        ? $core->get('desc_page')
+                        : $core->get('desc_post');
+                    $meta['description'] = $this->resolve_template($tpl, array('object_id' => $post_id, 'object_type' => 'post'));
+                }
+                // Pagina degli articoli senza descrizione: nessun fallback sul
+                // contenuto della pagina (di solito vuoto) né su quello della home.
             }
 
         } elseif (is_tax() || is_category() || is_tag()) {
@@ -273,6 +291,10 @@ class DBSEO_Frontend {
     private function build_default_canonical() {
         if (is_singular()) {
             return (string) get_permalink(get_queried_object_id());
+        }
+        $posts_page = DBSEO_Core::posts_page_id();
+        if ($posts_page) {
+            return DBSEO_Core::posts_page_url($posts_page);
         }
         if (is_category() || is_tag() || is_tax()) {
             $url = get_term_link(get_queried_object());

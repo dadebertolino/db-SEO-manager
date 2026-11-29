@@ -244,6 +244,35 @@ class DBSEO_Core {
     }
 
     /**
+     * ID della "pagina degli articoli" (Impostazioni → Lettura) se è la vista
+     * corrente, altrimenti 0.
+     *
+     * Con una home statica, is_home() è vero sulla pagina degli articoli
+     * (es. /blog/), che NON è la home del sito: ha URL, titolo e meta propri.
+     * Trattarla come la home produceva canonical, og:url e JSON-LD puntati a
+     * home_url('/') e la descrizione della home (1.5.1).
+     *
+     * @return int
+     */
+    public static function posts_page_id() {
+        if (!is_home() || is_front_page() || get_option('show_on_front') !== 'page') {
+            return 0;
+        }
+        return (int) get_option('page_for_posts');
+    }
+
+    /**
+     * URL canonico della pagina degli articoli corrente (con paginazione).
+     *
+     * @param int $page_id ID della pagina degli articoli.
+     * @return string
+     */
+    public static function posts_page_url($page_id) {
+        $paged = (int) get_query_var('paged');
+        return $paged > 1 ? (string) get_pagenum_link($paged) : (string) get_permalink($page_id);
+    }
+
+    /**
      * Aggiorna una o più opzioni.
      *
      * @param array $updates
